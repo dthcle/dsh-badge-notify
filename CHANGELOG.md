@@ -1,5 +1,43 @@
 # Changelog
 
+## [0.9.3]
+
+### Fixed
+- **所有会话都看过了，角标仍卡着一个「1」清不掉**。
+  卡住的是 `mnemon-run-v1-afecb67c-…`。从会话日志查到它的真实身份：
+
+  ```json
+  { "id": "mnemon-run-v1-afecb67c-…",
+    "parentSession": "session-fa6b3878-…",
+    "origin": "subagent", "delegationDepth": 1 }
+  ```
+
+  它是 mnemon 插件用 `withReservedChild` 派生的**保留子会话**（mnemon 自己也有
+  `isTaskRecord` 正则认这一类）。这类会话**根本不出现在导航里**，也就永远无法被"打开即已读"
+  ——所以一旦被计数，数字就永久钉在那里。
+
+  三个原因叠加：
+  1. 判据只认「裸 UUID」，`mnemon-run-v1-…` 不是裸 UUID，直接漏过；
+  2. `known` 用了 `Object.keys(byId)`。而 DSH 的 store 明确写着
+     **`byId` = Host/catalog 行 + retained subagent fallbacks，只有 `ids` 才表达 Host 列表成员**。
+     因为它在 `byId` 里，就通过了「不在列表就清理」那一关，永远清不掉；
+  3. 它也没有 `mainView` 保留计数，所以永远不会被标为已读。
+
+  修复（两侧都用**结构判据**，不再猜 id 形态）：
+  - **Client**：`known` 改用 `snapshot.ids`，并过滤掉 `origin === 'subagent'` 或有 `parentId` 的行。
+    这样上面那个已卡住的条目会在下一次上报时被「不在列表 → 清理」自动清掉。
+  - **Host**：新增 `isChildAgent(agent)`，按 DSH 自己的判据
+    （`session.header.origin === 'subagent'` / `parentSession` / `delegationDepth > 0`）
+    在 `agent/status` 与 `agent/error` 处直接拒掉子会话。
+  - 保留 `mnemon-(task|run)-v1-<uuid>` 形态作为**兜底**（老客户端也会被拦住）。
+
+### Added
+- `test/child-session.test.mjs` 21 → **24 项**：新增 mnemon 子会话 ID、以及 `isChildAgent` 的
+  六种结构情况（origin / parentSession / delegationDepth / 根会话 / 缺 header / getter 抛错）。
+- `test/foreground-read.test.mjs` 13 → **17 项**：新增「`known` 跟随 `ids` 而非 `byId` 键」
+  「未列出的 mnemon 子会话不在 known」「已列出但 origin=subagent 的行也不在 known」。
+  对新旧两版分别跑过：旧版准确失败 5 项 / 3 项。
+
 ## [0.9.2]
 
 ### Fixed

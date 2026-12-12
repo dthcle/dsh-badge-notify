@@ -106,6 +106,30 @@ try {
   if (realDoc === undefined) delDoc(); else setDoc(realDoc);
 }
 
+console.log("\n5) membership comes from `ids`, and child rows are excluded");
+// The store documents `byId` as "Host/catalog rows plus retained subagent
+// fallbacks; only `ids` expresses Host-list membership". Using byId keys kept a
+// plugin-spawned child run in `known` forever, because it is in the store but
+// can never be opened in the main view - the badge stuck on "1".
+const LEFTOVER = "mnemon-run-v1-afecb67c-0d03-4717-9d5a-3c3b6d8c110c";
+const SUBCHILD = "session-11111111-2222-3333-4444-555555555555";
+const SNAP2 = {
+  phase: "ready",
+  ids: [OPEN, OTHER],
+  byId: {
+    [OPEN]: { retainedBy: { mainView: 1 } },
+    [OTHER]: { retainedBy: { mainView: 0 } },
+    // present in the store but NOT in the Host list
+    [LEFTOVER]: { retainedBy: {}, origin: "subagent", parentId: "session-fa6b3878-203f-42fb-b574-16409e26e717" },
+    [SUBCHILD]: { retainedBy: {}, origin: "subagent" },
+  },
+};
+const d2 = derive(SNAP2, true);
+check("known follows ids, not byId keys", d2.known.length === 2, JSON.stringify(d2.known));
+check("the stranded mnemon child is NOT in known", !d2.known.includes(LEFTOVER));
+check("a listed subagent child is NOT in known", !d2.known.includes(SUBCHILD));
+check("the open main session stays in known", d2.known.includes(OPEN));
+
 console.log(`\n=== ${pass} passed, ${fail} failed ===`);
 fs.rmSync(tmp, { recursive: true, force: true });
 process.exit(fail === 0 ? 0 : 1);

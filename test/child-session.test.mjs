@@ -25,7 +25,7 @@ const src = fs.readFileSync(
 );
 // Only export what this build actually defines, so the same test can be run
 // against an older build (BADGE_MODULE=...) to prove it catches the bug.
-const EXPORTS = ["markCompleted", "setClientState", "completed", "snapshotState", "isListableSessionId"]
+const EXPORTS = ["markCompleted", "setClientState", "completed", "snapshotState", "isListableSessionId", "isChildAgent"]
   .filter((n) => new RegExp(`(function|const|let)\\s+${n}\\b`).test(src));
 const withExports = src + `\nexport { ${EXPORTS.join(", ")} };\n`;
 const modPath = path.join(tmpData, "index.testable.mjs");
@@ -59,6 +59,34 @@ check("main session is listable", isListable(MAIN) === true);
 check("bare UUID is NOT listable", isListable(CHILD) === false);
 check("uppercase bare UUID is NOT listable", isListable(CHILD.toUpperCase()) === false);
 check("a future-style id (sess-abc) is still listable", isListable("sess-abc") === true);
+
+// Mnemon spawns its own reserved children (`mnemon-run-v1-<uuid>`,
+// `mnemon-task-v1-<uuid>`). They are real `origin: 'subagent'` sessions with a
+// parentSession, so navigation hides them and they can never be marked read.
+// Counting one stranded the badge on a "1" the user could not clear.
+console.log("\n1b) plugin-spawned child runs are NOT listable");
+const MNEMON_RUN = "mnemon-run-v1-afecb67c-0d03-4717-9d5a-3c3b6d8c110c";
+const MNEMON_TASK = "mnemon-task-v1-afecb67c-0d03-4717-9d5a-3c3b6d8c110c";
+check("mnemon-run-v1 child is NOT listable", isListable(MNEMON_RUN) === false);
+check("mnemon-task-v1 child is NOT listable", isListable(MNEMON_TASK) === false);
+
+// The structural test DSH itself uses (header.origin / lineage). Preferred over
+// any id pattern because it states the fact instead of guessing at a name.
+console.log("\n1c) structural child test (agent.session.header)");
+const isChild =
+  typeof m.isChildAgent === "function" ? m.isChildAgent : () => false;
+check("origin:subagent is a child", isChild({ session: { header: { origin: "subagent" } } }) === true);
+check("parentSession marks a child", isChild({ session: { header: { parentSession: MAIN } } }) === true);
+check("delegationDepth>0 marks a child", isChild({ session: { header: { delegationDepth: 1 } } }) === true);
+check("a root session is not a child", isChild({ session: { header: { id: MAIN, isSeeded: false } } }) === false);
+check("a missing header is not a child", isChild({}) === false);
+check("a throwing agent is not a child", (() => {
+  try {
+    return isChild({ get session() { throw new Error("boom") } }) === false;
+  } catch {
+    return false;
+  }
+})());
 
 console.log("\n2) a child run finishing must not raise the count");
 m.setClientState([], [MAIN, CHILD], "ready");
